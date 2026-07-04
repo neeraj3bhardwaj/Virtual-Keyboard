@@ -1,11 +1,12 @@
 import cv2
+import traceback
 import mediapipe as mp
 import math
 import numpy as np
 from pynput.keyboard import Controller, Key
 from pynput.mouse import Controller as MouseController, Button as MouseButton
 
-cap = cv2.VideoCapture(1)
+cap = cv2.VideoCapture(0)
 cap.set(3, 1280)
 cap.set(4, 720)
 
@@ -75,139 +76,155 @@ def draw_keyboard_bg(img, x, y, w, h):
 
 clicked = False
 delay_counter = 0
+import traceback
 
-while True:
-    success, img = cap.read()
-    if not success:
-        break
-    img = cv2.flip(img, 1)
+try:
+    while True:
+        success, img = cap.read()
+        if not success:
+            print("Failed to read frame from camera.")
+            break
 
-    imgRGB = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-    results = hands.process(imgRGB)
+        img = cv2.flip(img, 1)
 
-    hovered_button = None
-    is_kb_pinching = False
+        imgRGB = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        results = hands.process(imgRGB)
 
-    if results.multi_hand_landmarks and results.multi_handedness:
-        for handLms, handedness in zip(results.multi_hand_landmarks, results.multi_handedness):
-            label = handedness.classification[0].label
+        hovered_button = None
+        is_kb_pinching = False
 
-            mpDraw.draw_landmarks(img, handLms, mpHands.HAND_CONNECTIONS)
+        if results.multi_hand_landmarks and results.multi_handedness:
+            for handLms, handedness in zip(results.multi_hand_landmarks, results.multi_handedness):
+                label = handedness.classification[0].label
 
-            h, w, c = img.shape
-            thumb = handLms.landmark[4]
-            index = handLms.landmark[8]
+                mpDraw.draw_landmarks(img, handLms, mpHands.HAND_CONNECTIONS)
 
-            x1, y1 = int(index.x * w), int(index.y * h)
-            x2, y2 = int(thumb.x * w), int(thumb.y * h)
-            distance = math.hypot(x2 - x1, y2 - y1)
+                h, w, c = img.shape
+                thumb = handLms.landmark[4]
+                index = handLms.landmark[8]
 
-            if label == "Right":
-                for button in buttonList:
-                    bx, by = button.pos
-                    bw, bh = button.size
+                x1, y1 = int(index.x * w), int(index.y * h)
+                x2, y2 = int(thumb.x * w), int(thumb.y * h)
+                distance = math.hypot(x2 - x1, y2 - y1)
 
-                    if bx < x1 < bx + bw and by < y1 < by + bh:
-                        hovered_button = button
-                        break
+                if label == "Right":
+                    for button in buttonList:
+                        bx, by = button.pos
+                        bw, bh = button.size
 
-                pointer_color = (255, 255, 255)
-                if distance < 40:
-                    is_kb_pinching = True
-                    pointer_color = (0, 255, 0)
+                        if bx < x1 < bx + bw and by < y1 < by + bh:
+                            hovered_button = button
+                            break
 
-                cv2.circle(img, (x1, y1), 8, pointer_color, cv2.FILLED)
-                cv2.circle(img, (x2, y2), 8, pointer_color, cv2.FILLED)
-                cv2.line(img, (x1, y1), (x2, y2), pointer_color, 3)
+                    pointer_color = (255, 255, 255)
+                    if distance < 40:
+                        is_kb_pinching = True
+                        pointer_color = (0, 255, 0)
 
-            elif label == "Left":
-                screen_x = np.interp(x1, (frameR, w - frameR), (0, screen_w))
-                screen_y = np.interp(y1, (frameR, h - frameR), (0, screen_h))
+                    cv2.circle(img, (x1, y1), 8, pointer_color, cv2.FILLED)
+                    cv2.circle(img, (x2, y2), 8, pointer_color, cv2.FILLED)
+                    cv2.line(img, (x1, y1), (x2, y2), pointer_color, 3)
 
-                clocX = plocX + (screen_x - plocX) / smoothing
-                clocY = plocY + (screen_y - plocY) / smoothing
+                elif label == "Left":
+                    screen_x = np.interp(x1, (frameR, w - frameR), (0, screen_w))
+                    screen_y = np.interp(y1, (frameR, h - frameR), (0, screen_h))
 
-                os_mouse.position = (clocX, clocY)
-                plocX, plocY = clocX, clocY
+                    clocX = plocX + (screen_x - plocX) / smoothing
+                    clocY = plocY + (screen_y - plocY) / smoothing
 
-                mouse_color = (255, 200, 0)
-                is_pinching_now = distance < 40
+                    os_mouse.position = (clocX, clocY)
+                    plocX, plocY = clocX, clocY
 
-                if mouse_click_cooldown > 0:
-                    mouse_click_cooldown -= 1
+                    mouse_color = (255, 200, 0)
+                    is_pinching_now = distance < 40
 
-                if is_pinching_now:
-                    pinch_frame_count += 1
-                    mouse_color = (0, 100, 255)
+                    if mouse_click_cooldown > 0:
+                        mouse_click_cooldown -= 1
 
-                    if pinch_frame_count == PINCH_CONFIRM_FRAMES and mouse_click_cooldown == 0:
-                        mouse_color = (0, 0, 255)
-                        os_mouse.click(MouseButton.left, 1)
-                        mouse_click_cooldown = CLICK_COOLDOWN_FRAMES
-                    elif pinch_frame_count >= PINCH_CONFIRM_FRAMES:
-                        mouse_color = (0, 0, 200)
-                else:
-                    pinch_frame_count = 0
+                    if is_pinching_now:
+                        pinch_frame_count += 1
+                        mouse_color = (0, 100, 255)
 
-                mouse_was_pinching = is_pinching_now
+                        if pinch_frame_count == PINCH_CONFIRM_FRAMES and mouse_click_cooldown == 0:
+                            mouse_color = (0, 0, 255)
+                            os_mouse.click(MouseButton.left, 1)
+                            mouse_click_cooldown = CLICK_COOLDOWN_FRAMES
+                        elif pinch_frame_count >= PINCH_CONFIRM_FRAMES:
+                            mouse_color = (0, 0, 200)
+                    else:
+                        pinch_frame_count = 0
 
-                cv2.circle(img, (x1, y1), 10, mouse_color, cv2.FILLED)
-                cv2.circle(img, (x2, y2), 10, mouse_color, cv2.FILLED)
-                cv2.line(img, (x1, y1), (x2, y2), mouse_color, 4)
+                    mouse_was_pinching = is_pinching_now
 
-    draw_keyboard_bg(img, kb_x, kb_y, kb_w, kb_h)
+                    cv2.circle(img, (x1, y1), 10, mouse_color, cv2.FILLED)
+                    cv2.circle(img, (x2, y2), 10, mouse_color, cv2.FILLED)
+                    cv2.line(img, (x1, y1), (x2, y2), mouse_color, 4)
 
-    for button in buttonList:
-        bx, by = button.pos
-        bw, bh = button.size
+        draw_keyboard_bg(img, kb_x, kb_y, kb_w, kb_h)
 
-        is_hovered = (button == hovered_button)
-        btn_clicked = (is_hovered and is_kb_pinching)
+        for button in buttonList:
+            bx, by = button.pos
+            bw, bh = button.size
 
-        alpha = 0.0
-        if btn_clicked:
-            color = (0, 255, 0)
-            alpha = 0.4
-        elif is_hovered:
-            color = (255, 255, 255)
-            alpha = 0.2
+            is_hovered = (button == hovered_button)
+            btn_clicked = (is_hovered and is_kb_pinching)
 
-        if alpha > 0 and (by+bh <= img.shape[0] and bx+bw <= img.shape[1]):
-            overlay = img[by:by+bh, bx:bx+bw].copy()
-            color_rect = np.full(overlay.shape, color, dtype=np.uint8)
-            blend = cv2.addWeighted(overlay, 1 - alpha, color_rect, alpha, 0)
-            img[by:by+bh, bx:bx+bw] = blend
-            cv2.rectangle(img, (bx, by), (bx + bw, by + bh), (255, 255, 255), 2)
-        else:
-            cv2.rectangle(img, (bx, by), (bx + bw, by + bh), (255, 255, 255), 1)
+            alpha = 0.0
+            if btn_clicked:
+                color = (0, 255, 0)
+                alpha = 0.4
+            elif is_hovered:
+                color = (255, 255, 255)
+                alpha = 0.2
 
-        if button.text == "Space":
-            text_x = bx + int(bw / 2) - 40
-            cv2.putText(img, button.text, (text_x + 2, by + 34), cv2.FONT_HERSHEY_PLAIN, 2, (100, 100, 100), 2)
-            cv2.putText(img, button.text, (text_x, by + 32), cv2.FONT_HERSHEY_PLAIN, 2, (255, 255, 255), 2)
-        else:
-            cv2.putText(img, button.text, (bx + 14, by + 36), cv2.FONT_HERSHEY_PLAIN, 2, (100, 100, 100), 2)
-            cv2.putText(img, button.text, (bx + 12, by + 34), cv2.FONT_HERSHEY_PLAIN, 2, (255, 255, 255), 2)
-
-        if btn_clicked and not clicked:
-            if button.text == "Space":
-                keyboard.press(Key.space)
-                keyboard.release(Key.space)
+            if alpha > 0 and (by + bh <= img.shape[0] and bx + bw <= img.shape[1]):
+                overlay = img[by:by + bh, bx:bx + bw].copy()
+                color_rect = np.full(overlay.shape, color, dtype=np.uint8)
+                blend = cv2.addWeighted(overlay, 1 - alpha, color_rect, alpha, 0)
+                img[by:by + bh, bx:bx + bw] = blend
+                cv2.rectangle(img, (bx, by), (bx + bw, by + bh), (255, 255, 255), 2)
             else:
-                keyboard.press(button.text)
-                keyboard.release(button.text)
+                cv2.rectangle(img, (bx, by), (bx + bw, by + bh), (255, 255, 255), 1)
 
-            clicked = True
-            delay_counter = 0
+            if button.text == "Space":
+                text_x = bx + int(bw / 2) - 40
+                cv2.putText(img, button.text, (text_x + 2, by + 34),
+                            cv2.FONT_HERSHEY_PLAIN, 2, (100, 100, 100), 2)
+                cv2.putText(img, button.text, (text_x, by + 32),
+                            cv2.FONT_HERSHEY_PLAIN, 2, (255, 255, 255), 2)
+            else:
+                cv2.putText(img, button.text, (bx + 14, by + 36),
+                            cv2.FONT_HERSHEY_PLAIN, 2, (100, 100, 100), 2)
+                cv2.putText(img, button.text, (bx + 12, by + 34),
+                            cv2.FONT_HERSHEY_PLAIN, 2, (255, 255, 255), 2)
 
-    if clicked:
-        delay_counter += 1
-        if delay_counter > 15:
-            clicked = False
+            if btn_clicked and not clicked:
+                if button.text == "Space":
+                    keyboard.press(Key.space)
+                    keyboard.release(Key.space)
+                else:
+                    keyboard.press(button.text)
+                    keyboard.release(button.text)
 
-    cv2.imshow("Virtual Keyboard", img)
-    if cv2.waitKey(1) & 0xFF == ord('q'):
-        break
+                clicked = True
+                delay_counter = 0
 
-cap.release()
-cv2.destroyAllWindows()
+        if clicked:
+            delay_counter += 1
+            if delay_counter > 15:
+                clicked = False
+
+        cv2.imshow("Virtual Keyboard", img)
+
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            break
+
+except Exception as e:
+    print("\n========== ERROR ==========")
+    traceback.print_exc()
+    print("===========================\n")
+    input("Press Enter to exit...")
+
+finally:
+    cap.release()
+    cv2.destroyAllWindows()
